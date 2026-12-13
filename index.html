@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>對蹠點探索 Antipode Explorer</title>
+<style>
+:root{--bg:#0b1622;--card:#122334;--ink:#e8f1f8;--mut:#9db4c6;--acc:#ffb454;--acc2:#4fd1c5;--line:#24405a}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC","PingFang TC",sans-serif;background:var(--bg);color:var(--ink);line-height:1.55}
+header{padding:20px 16px 6px;text-align:center}
+h1{margin:0;font-size:clamp(1.5rem,5vw,2.3rem)}
+h1 .en{color:var(--acc);font-size:.62em;display:block;letter-spacing:.12em}
+.sub{color:var(--mut);max-width:720px;margin:8px auto 0}
+main{max-width:1080px;margin:0 auto;padding:14px 14px 30px;display:grid;gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+.card h2{margin:0 0 10px;font-size:1.1rem;color:var(--acc)}
+.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+label{display:grid;gap:4px;font-size:.85rem;color:var(--mut)}
+select,input[type=number]{background:#0d1d2e;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:9px 10px;font-size:1rem;min-width:0}
+button{background:var(--acc);color:#231600;border:0;border-radius:8px;padding:10px 16px;font-size:1rem;font-weight:700;cursor:pointer}
+button.ghost{background:transparent;color:var(--acc2);border:1px solid var(--acc2)}
+button:active{transform:translateY(1px)}
+canvas{display:block;width:100%;height:auto;border-radius:10px;background:#0d2b45;touch-action:manipulation}
+#map{cursor:crosshair}
+.hint{color:var(--mut);font-size:.85rem;margin:8px 0 0}
+.globes{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:560px){.globes{grid-template-columns:1fr}}
+.globes figure{margin:0;text-align:center}
+.globes figcaption{color:var(--mut);margin-top:6px;font-size:.9rem}
+.globes canvas{background:transparent;max-width:340px;margin:0 auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+.stat{background:#0d1d2e;border:1px solid var(--line);border-radius:10px;padding:12px}
+.stat .k{color:var(--mut);font-size:.82rem}
+.stat .v{font-size:1.28rem;font-weight:800;color:var(--acc2);word-break:break-word}
+.stat .d{color:var(--mut);font-size:.85rem}
+ul.facts{margin:0;padding-left:1.2em}
+ul.facts li{margin:6px 0}
+.tunnelWrap{display:grid;grid-template-columns:minmax(0,420px) 1fr;gap:16px;align-items:center}
+@media(max-width:640px){.tunnelWrap{grid-template-columns:1fr}}
+#tunnel{background:transparent;max-width:420px;margin:0 auto}
+.chk{display:flex;align-items:center;gap:8px;color:var(--ink);font-size:.95rem}
+footer{max-width:1080px;margin:0 auto;padding:0 16px 28px;color:var(--mut);font-size:.85rem}
+code{color:var(--acc)}
+</style>
+</head>
+<body>
+<header>
+  <h1>對蹠點探索<span class="en">ANTIPODE EXPLORER</span></h1>
+  <p class="sub">在地球表面選一個點，看看穿過地心、恰好在正對面的那個點在哪裡——多半會落在茫茫大海中。點地圖、選城市，或直接輸入經緯度試試。</p>
+</header>
+<main>
+  <section class="card">
+    <h2>① 選擇起點</h2>
+    <div class="controls">
+      <label>預設城市
+        <select id="preset"></select>
+      </label>
+      <label>緯度 Latitude（-90 ~ 90）
+        <input id="inLat" type="number" step="0.01" min="-90" max="90" value="25.03">
+      </label>
+      <label>經度 Longitude（-180 ~ 180）
+        <input id="inLon" type="number" step="0.01" min="-180" max="180" value="121.56">
+      </label>
+      <button id="btnGo" type="button">前往對蹠點</button>
+      <button id="btnSwap" type="button" class="ghost">⇄ 交換起點與對蹠點</button>
+      <label class="chk"><input id="chkRotate" type="checkbox" checked> 地球儀自動旋轉</label>
+    </div>
+    <p class="hint">也可以直接點（或拖曳）下方地圖選點。地圖為等距圓柱投影，陸地為<strong>簡化海岸線</strong>手繪多邊形，僅供示意。</p>
+  </section>
+
+  <section class="card">
+    <h2>② 世界地圖（簡化海岸線）</h2>
+    <canvas id="map" width="960" height="480" aria-label="世界地圖，點擊選點"></canvas>
+    <p class="hint"><span style="color:#ffb454">●</span> 起點　<span style="color:#4fd1c5">●</span> 對蹠點　虛線為連接兩點、穿過地心的直線在地圖上的投影概念（實際路徑穿過地球內部）。</p>
+  </section>
+
+  <section class="card">
+    <h2>③ 兩端各是什麼樣子？</h2>
+    <div class="globes">
+      <figure>
+        <canvas id="globeA" width="340" height="340" aria-label="起點半球"></canvas>
+        <figcaption id="capA">起點半球</figcaption>
+      </figure>
+      <figure>
+        <canvas id="globeB" width="340" height="340" aria-label="對蹠點半球"></canvas>
+        <figcaption id="capB">對蹠點半球</figcaption>
+      </figure>
+    </div>
+    <p class="hint">正射投影（orthographic）地球儀，陸地以 2° 網格點描繪，依簡化海岸線多邊形判定。</p>
+  </section>
+
+  <section class="card">
+    <h2>④ 計算結果</h2>
+    <div class="grid">
+      <div class="stat"><div class="k">起點座標</div><div class="v" id="stStart">—</div><div class="d" id="stStartKind">—</div></div>
+      <div class="stat"><div class="k">對蹠點座標</div><div class="v" id="stAnti">—</div><div class="d" id="stAntiKind">—</div></div>
+      <div class="stat"><div class="k">對蹠點最近的參考地點</div><div class="v" id="stNear">—</div><div class="d" id="stNearDist">—</div></div>
+      <div class="stat"><div class="k">穿地直線距離（弦長）</div><div class="v" id="stChord">—</div><div class="d">對蹠點弦長 = 地球直徑 2R</div></div>
+      <div class="stat"><div class="k">沿地表繞半圈</div><div class="v" id="stSurface">—</div><div class="d">大圓半周長 πR（任一方向皆同）</div></div>
+      <div class="stat"><div class="k">重力隧道自由落體時間</div><div class="v" id="stTunnel">—</div><div class="d" id="stTunnelNote">—</div></div>
+      <div class="stat"><div class="k">隧道中點最大速度</div><div class="v" id="stSpeed">—</div><div class="d">通過地心瞬間（均勻密度模型）</div></div>
+      <div class="stat"><div class="k">對蹠點當地太陽時（約略）</div><div class="v" id="stTime">—</div><div class="d" id="stTimeNote">—</div></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>⑤ 重力隧道：掉進去會怎樣？</h2>
+    <div class="tunnelWrap">
+      <canvas id="tunnel" width="420" height="420" aria-label="重力隧道剖面動畫"></canvas>
+      <div>
+        <p>假設有一條筆直穿過地心的真空隧道、地球密度均勻、忽略自轉與摩擦：你跳下去後會像簡諧運動一樣來回振盪，<strong>約 42 分鐘</strong>抵達另一端（速度歸零），再被拉回來，週期約 84 分鐘。</p>
+        <p>公式：半週期 <code>T/2 = π√(R/g)</code>，與隧道是否穿過地心無關（均勻密度模型下，任何弦隧道都是約 42 分鐘）。真實地球密度不均勻，精確模型約 38 分鐘，且現實中隧道會被高溫高壓摧毀——這是思想實驗。</p>
+        <div class="controls">
+          <button id="btnFall" type="button">▶ 開始墜落</button>
+          <label>動畫速度
+            <select id="selSpeed">
+              <option value="60">60×（約 42 秒看完）</option>
+              <option value="300" selected>300×（約 8.4 秒）</option>
+              <option value="1000">1000×（約 2.5 秒）</option>
+            </select>
+          </label>
+        </div>
+        <p class="hint" id="fallReadout">尚未開始。橘點是你，青點是對蹠點出口。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>⑥ 冷知識</h2>
+    <ul class="facts" id="facts"></ul>
+  </section>
+</main>
+<footer>
+  <p><strong>免責聲明</strong>：本網站為非營利、教育用途的互動示意。海岸線為手繪簡化多邊形，陸地／海洋判定為<strong>粗略估計</strong>，可能與真實海岸有數十至數百公里誤差；地球以半徑 6,371 km 的正球體近似；重力隧道為均勻密度、真空、無摩擦的理想化模型。當地時間為依經度推算的太陽時約略值，非官方時區。請勿用於導航或任何正式用途。</p>
+</footer>
+
+<script>
+"use strict";
+/* ================= 純函數核心 ================= */
+var R_KM = 6371, G = 9.81;
+function clamp(v,a,b){return Math.min(b,Math.max(a,v));}
+function normalizeLon(lon){
+  var x = ((lon + 180) % 360 + 360) % 360 - 180;
+  return x === -180 ? 180 : x; /* 統一輸出 (-180, 180] */
+}
+function clampLat(lat){return clamp(lat,-90,90);}
+function antipode(lat,lon){
+  return {lat:-clampLat(lat), lon:normalizeLon(lon+180)};
+}
+function toRad(d){return d*Math.PI/180;}
+function centralAngleRad(lat1,lon1,lat2,lon2){
+  var p1=toRad(lat1),p2=toRad(lat2),dp=toRad(lat2-lat1),dl=toRad(normalizeLon(lon2-lon1));
+  var a=Math.sin(dp/2)*Math.sin(dp/2)+Math.cos(p1)*Math.cos(p2)*Math.sin(dl/2)*Math.sin(dl/2);
+  return 2*Math.asin(clamp(Math.sqrt(a),0,1));
+}
+function chordKm(lat1,lon1,lat2,lon2){
+  return 2*R_KM*Math.sin(centralAngleRad(lat1,lon1,lat2,lon2)/2);
+}
+function surfaceKm(lat1,lon1,lat2,lon2){
+  return R_KM*centralAngleRad(lat1,lon1,lat2,lon2);
+}
+/* 重力隧道（均勻密度、真空、無摩擦）：半週期 = π√(R/g) */
+function tunnelTimeSec(){return Math.PI*Math.sqrt(R_KM*1000/G);}
+function tunnelMaxSpeedKmh(){return Math.sqrt(G*R_KM*1000)*3.6;}
+/* 簡諧運動：t 秒後沿隧道距地心的位移（km，+ 為起點側）與速度（km/h） */
+function tunnelState(tSec){
+  var w=Math.sqrt(G/(R_KM*1000));
+  return {posKm:R_KM*Math.cos(w*tSec), speedKmh:Math.abs(R_KM*1000*w*Math.sin(w*tSec))*3.6};
+}
+function solarOffsetHours(lon){return normalizeLon(lon)/15;}
+function approxUtcOffset(lon){return Math.round(normalizeLon(lon)/15);}
+function localSolarTime(lon, utcDate){
+  var d=utcDate||new Date();
+  var utcH=d.getUTCHours()+d.getUTCMinutes()/60+d.getUTCSeconds()/3600;
+  var h=((utcH+solarOffsetHours(lon))%24+24)%24;
+  return {hours:h, text:String(Math.floor(h)).padStart(2,"0")+":"+String(Math.floor((h%1)*60)).padStart(2,"0")};
+}
+function fmtCoord(lat,lon){
+  return Math.abs(lat).toFixed(2)+"°"+(lat>=0?"N":"S")+", "+Math.abs(lon).toFixed(2)+"°"+(lon>=0?"E":"W");
+}
+
+/* ================= 簡化海岸線多邊形 [lon,lat] ================= */
+var LAND=[
+/* 北美洲 */[[-168,66],[-165,60],[-158,58],[-152,60],[-140,60],[-135,57],[-130,54],[-125,49],[-124,42],[-120,34],[-114,29],[-110,24],[-105,20],[-97,16],[-94,17],[-90,14],[-86,13],[-83,9],[-79,9],[-77,7],[-80,10],[-84,15],[-87,16],[-88,21],[-90,22],[-97,26],[-93,30],[-89,30],[-84,30],[-81,26],[-80,32],[-76,35],[-74,40],[-70,42],[-66,45],[-60,46],[-65,50],[-60,52],[-64,58],[-68,58],[-78,62],[-82,66],[-85,69],[-92,69],[-110,68],[-125,70],[-140,70],[-155,71],[-165,68]],
+/* 格陵蘭 */[[-58,64],[-52,60],[-44,60],[-40,63],[-32,68],[-22,70],[-20,76],[-30,82],[-45,83],[-58,82],[-65,78],[-62,72],[-55,70]],
+/* 南美洲 */[[-77,7],[-75,10],[-72,12],[-64,10],[-52,5],[-50,0],[-44,-3],[-35,-8],[-39,-13],[-40,-21],[-48,-26],[-52,-33],[-58,-35],[-62,-39],[-65,-41],[-65,-45],[-67,-50],[-68,-54],[-71,-54],[-74,-50],[-73,-44],[-73,-37],[-71,-30],[-70,-20],[-70,-18],[-75,-15],[-79,-8],[-80,-4],[-77,1],[-77,4]],
+/* 非洲 */[[-6,35],[10,37],[11,34],[20,32],[30,31],[32,31],[34,28],[38,22],[40,15],[43,12],[48,11],[51,12],[48,5],[42,-2],[40,-10],[40,-18],[36,-22],[33,-27],[28,-33],[20,-35],[17,-32],[15,-27],[12,-18],[13,-10],[9,-1],[9,4],[4,6],[-3,5],[-8,5],[-13,8],[-17,15],[-17,21],[-15,27],[-10,31]],
+/* 歐亞大陸 */[[-9,43],[-9,37],[-6,36],[0,38],[3,42],[7,44],[10,44],[12,46],[15,40],[16,38],[18,40],[20,42],[23,40],[23,36],[26,38],[27,37],[30,36],[36,36],[36,33],[34,31],[34,28],[39,21],[43,12],[45,12],[52,15],[55,17],[59,22],[57,27],[51,29],[48,30],[50,26],[54,24],[56,26],[60,25],[66,25],[72,20],[73,16],[76,10],[77,8],[80,13],[80,16],[85,19],[88,22],[92,21],[94,17],[98,10],[100,6],[103,1],[104,8],[107,12],[109,15],[106,20],[110,20],[114,22],[118,25],[121,28],[122,31],[120,34],[122,37],[119,38],[122,40],[126,40],[126,38],[129,35],[130,38],[132,43],[135,45],[138,46],[141,50],[142,54],[140,58],[145,60],[150,60],[156,52],[160,55],[162,60],[170,66],[178,66],[178,70],[160,70],[140,72],[120,73],[105,77],[90,75],[75,73],[68,72],[60,69],[50,68],[44,68],[40,66],[35,65],[33,70],[28,71],[20,70],[15,68],[12,65],[5,62],[5,58],[8,57],[8,54],[5,53],[0,51],[-2,50],[-5,48],[-2,44]],
+/* 澳洲 */[[113,-22],[114,-28],[115,-34],[118,-35],[124,-33],[130,-32],[133,-32],[136,-35],[138,-35],[140,-38],[145,-38],[150,-37],[153,-30],[153,-25],[151,-20],[149,-20],[146,-19],[143,-15],[142,-11],[142,-14],[141,-17],[140,-18],[136,-15],[136,-12],[132,-11],[130,-13],[126,-14],[122,-17],[118,-20],[114,-21]],
+/* 南極洲（粗略：南緯 70° 以南） */[[-180,-70],[180,-70],[180,-90],[-180,-90]],
+/* 台灣 */[[120,25.3],[122,25.3],[121.9,23.5],[120.8,21.9],[120,22.6],[120.1,24]],
+/* 日本（粗略） */[[130,31],[133,34],[137,35],[140,36],[141,40],[142,44],[140,45],[139,40],[137,37],[135,34],[131,33]],
+/* 英國 */[[-5,50],[-3,53],[-5,56],[-3,58],[-1,57],[0,54],[1,51]],
+/* 馬達加斯加 */[[44,-16],[50,-16],[50,-20],[47,-24],[45,-25],[44,-20]],
+/* 紐西蘭（粗略） */[[167,-45],[172,-41],[174,-39],[178,-37],[176,-38],[174,-41],[169,-46]],
+/* 婆羅洲 */[[109,1],[113,4],[117,6],[119,1],[117,-3],[110,-3]],
+/* 蘇門答臘 */[[95,5],[100,0],[104,-4],[106,-6],[102,-3],[97,2]],
+/* 新幾內亞 */[[131,-1],[136,-2],[141,-3],[146,-6],[150,-9],[147,-9],[142,-8],[137,-7],[132,-4]],
+/* 菲律賓（粗略） */[[120,18],[122,16],[122,12],[121,10],[120,13]],
+/* 冰島 */[[-22,64],[-15,64],[-14,66],[-20,66]],
+/* 古巴 */[[-85,23],[-75,20],[-74,20],[-80,23]],
+/* 斯里蘭卡 */[[79.7,9.8],[81.9,8.5],[80.6,5.9],[79.8,7]]
+];
+function pointInPolygon(lon,lat,poly){
+  var inside=false;
+  for(var i=0,j=poly.length-1;i<poly.length;j=i++){
+    var xi=poly[i][0],yi=poly[i][1],xj=poly[j][0],yj=poly[j][1];
+    if(((yi>lat)!==(yj>lat)) && (lon < (xj-xi)*(lat-yi)/(yj-yi)+xi)) inside=!inside;
+  }
+  return inside;
+}
+function isLand(lat,lon){
+  lat=clampLat(lat); lon=normalizeLon(lon);
+  for(var k=0;k<LAND.length;k++) if(pointInPolygon(lon,lat,LAND[k])) return true;
+  return false;
+}
+/* 2° 網格：地球儀描點 + 統計（粗略估計） */
+var GRID=[];
+for(var glat=-88;glat<=88;glat+=2)for(var glon=-180;glon<180;glon+=2)
+  GRID.push({lat:glat,lon:glon,land:isLand(glat,glon)});
+function landStats(){
+  var land=0,both=0,total=GRID.length;
+  GRID.forEach(function(p){
+    if(p.land){land++;var a=antipode(p.lat,p.lon);if(isLand(a.lat,a.lon))both++;}
+  });
+  return {total:total,landPoints:land,landPct:land/total*100,
+          bothLand:both,bothPctOfLand:land?both/land*100:0};
+}
+
+var PRESETS=[
+ {name:"台北 Taipei",lat:25.03,lon:121.56},
+ {name:"高雄 Kaohsiung",lat:22.62,lon:120.31},
+ {name:"北京 Beijing",lat:39.90,lon:116.40},
+ {name:"上海 Shanghai",lat:31.23,lon:121.47},
+ {name:"東京 Tokyo",lat:35.68,lon:139.69},
+ {name:"首爾 Seoul",lat:37.57,lon:126.98},
+ {name:"香港 Hong Kong",lat:22.32,lon:114.17},
+ {name:"新加坡 Singapore",lat:1.35,lon:103.82},
+ {name:"雪梨 Sydney",lat:-33.87,lon:151.21},
+ {name:"奧克蘭 Auckland",lat:-36.85,lon:174.76},
+ {name:"檀香山 Honolulu",lat:21.31,lon:-157.86},
+ {name:"紐約 New York",lat:40.71,lon:-74.01},
+ {name:"洛杉磯 Los Angeles",lat:34.05,lon:-118.24},
+ {name:"墨西哥城 Mexico City",lat:19.43,lon:-99.13},
+ {name:"聖保羅 São Paulo",lat:-23.55,lon:-46.63},
+ {name:"布宜諾斯艾利斯 Buenos Aires",lat:-34.60,lon:-58.38},
+ {name:"倫敦 London",lat:51.51,lon:-0.13},
+ {name:"巴黎 Paris",lat:48.85,lon:2.35},
+ {name:"馬德里 Madrid",lat:40.42,lon:-3.70},
+ {name:"開羅 Cairo",lat:30.04,lon:31.24},
+ {name:"開普敦 Cape Town",lat:-33.93,lon:18.42},
+ {name:"莫斯科 Moscow",lat:55.76,lon:37.62},
+ {name:"孟買 Mumbai",lat:19.08,lon:72.88},
+ {name:"雷克雅維克 Reykjavík",lat:64.15,lon:-21.94},
+ {name:"北極點 North Pole",lat:90,lon:0},
+ {name:"南極點 South Pole",lat:-90,lon:0}
+];
+var PLACES=PRESETS.concat([
+ {name:"亞松森 Asunción（巴拉圭）",lat:-25.26,lon:-57.58},
+ {name:"福爾摩沙 Formosa（阿根廷）",lat:-26.18,lon:-58.17},
+ {name:"聖地牙哥 Santiago（智利）",lat:-33.45,lon:-70.67},
+ {name:"利馬 Lima（秘魯）",lat:-12.05,lon:-77.04},
+ {name:"波哥大 Bogotá（哥倫比亞）",lat:4.71,lon:-74.07},
+ {name:"安克拉治 Anchorage（阿拉斯加）",lat:61.22,lon:-149.90},
+ {name:"溫哥華 Vancouver（加拿大）",lat:49.28,lon:-123.12},
+ {name:"多倫多 Toronto（加拿大）",lat:43.65,lon:-79.38},
+ {name:"柏林 Berlin（德國）",lat:52.52,lon:13.40},
+ {name:"羅馬 Rome（義大利）",lat:41.90,lon:12.50},
+ {name:"伊斯坦堡 Istanbul（土耳其）",lat:41.01,lon:28.98},
+ {name:"杜拜 Dubai（阿聯）",lat:25.20,lon:55.27},
+ {name:"曼谷 Bangkok（泰國）",lat:13.76,lon:100.50},
+ {name:"雅加達 Jakarta（印尼）",lat:-6.21,lon:106.85},
+ {name:"伯斯 Perth（澳洲）",lat:-31.95,lon:115.86},
+ {name:"威靈頓 Wellington（紐西蘭）",lat:-41.29,lon:174.78},
+ {name:"奈洛比 Nairobi（肯亞）",lat:-1.29,lon:36.82},
+ {name:"拉各斯 Lagos（奈及利亞）",lat:6.52,lon:3.37},
+ {name:"烏蘭巴托 Ulaanbaatar（蒙古）",lat:47.92,lon:106.92},
+ {name:"哈瓦那 Havana（古巴）",lat:23.11,lon:-82.37}
+]);
+function nearestPlace(lat,lon){
+  var best=null,bd=Infinity;
+  PLACES.forEach(function(p){
+    var d=surfaceKm(lat,lon,p.lat,p.lon);
+    if(d<bd){bd=d;best=p;}
+  });
+  return {place:best,distanceKm:bd};
+}
+
+/* ================= 狀態與 UI ================= */
+var state={lat:25.03,lon:121.56,rot:0,falling:false,fallT:0};
+function $(id){return document.getElementById(id);}
+function ctxOf(id){try{var c=$(id);return c&&c.getContext?c.getContext("2d"):null;}catch(e){return null;}}
+
+function drawMap(){
+  var c=$("map"),ctx=ctxOf("map");if(!ctx)return;
+  var W=c.width,H=c.height;
+  ctx.fillStyle="#0d2b45";ctx.fillRect(0,0,W,H);
+  var X=function(lon){return (lon+180)/360*W;},Y=function(lat){return (90-lat)/180*H;};
+  ctx.strokeStyle="rgba(255,255,255,.14)";ctx.lineWidth=1;
+  for(var lon=-180;lon<=180;lon+=30){ctx.beginPath();ctx.moveTo(X(lon),0);ctx.lineTo(X(lon),H);ctx.stroke();}
+  for(var lat=-60;lat<=60;lat+=30){ctx.beginPath();ctx.moveTo(0,Y(lat));ctx.lineTo(W,Y(lat));ctx.stroke();}
+  ctx.strokeStyle="rgba(255,255,255,.35)";
+  ctx.beginPath();ctx.moveTo(0,Y(0));ctx.lineTo(W,Y(0));ctx.stroke();
+  ctx.fillStyle="#3d7a52";ctx.strokeStyle="#5da876";
+  LAND.forEach(function(poly){
+    ctx.beginPath();
+    poly.forEach(function(p,i){i?ctx.lineTo(X(p[0]),Y(p[1])):ctx.moveTo(X(p[0]),Y(p[1]));});
+    ctx.closePath();ctx.fill();ctx.stroke();
+  });
+  var a=antipode(state.lat,state.lon);
+  ctx.setLineDash([6,6]);ctx.strokeStyle="rgba(255,180,84,.7)";ctx.lineWidth=2;
+  ctx.beginPath();ctx.moveTo(X(state.lon),Y(state.lat));
+  ctx.quadraticCurveTo(W/2,H/2,X(a.lon),Y(a.lat));ctx.stroke();ctx.setLineDash([]);
+  marker(ctx,X(state.lon),Y(state.lat),"#ffb454");
+  marker(ctx,X(a.lon),Y(a.lat),"#4fd1c5");
+}
+function marker(ctx,x,y,color){
+  ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,7,0,7);ctx.fill();
+  ctx.strokeStyle="#0b1622";ctx.lineWidth=2;ctx.stroke();
+  ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,13,0,7);
+  ctx.strokeStyle=color;ctx.globalAlpha=.55;ctx.stroke();ctx.globalAlpha=1;
+}
+/* 正射投影地球儀 */
+function drawGlobe(id,centerLat,centerLon,markLat,markLon,color){
+  var c=$(id),ctx=ctxOf(id);if(!ctx)return;
+  var W=c.width,cx=W/2,cy=W/2,Rr=W/2-8;
+  ctx.clearRect(0,0,W,W);
+  var grad=ctx.createRadialGradient(cx-Rr*.4,cy-Rr*.4,Rr*.2,cx,cy,Rr);
+  grad.addColorStop(0,"#17507e");grad.addColorStop(1,"#0a2c4a");
+  ctx.fillStyle=grad;ctx.beginPath();ctx.arc(cx,cy,Rr,0,7);ctx.fill();
+  var p0=toRad(centerLat),l0=toRad(centerLon);
+  function proj(lat,lon){
+    var p=toRad(lat),l=toRad(lon);
+    var cosc=Math.sin(p0)*Math.sin(p)+Math.cos(p0)*Math.cos(p)*Math.cos(l-l0);
+    if(cosc<=0)return null;
+    return [cx+Rr*Math.cos(p)*Math.sin(l-l0),
+            cy-Rr*(Math.cos(p0)*Math.sin(p)-Math.sin(p0)*Math.cos(p)*Math.cos(l-l0))];
+  }
+  ctx.strokeStyle="rgba(255,255,255,.18)";ctx.lineWidth=1;
+  var i,pt,prev;
+  for(var la=-60;la<=60;la+=30){prev=null;ctx.beginPath();
+    for(i=0;i<=72;i++){pt=proj(la,-180+i*5);
+      if(pt){prev?ctx.lineTo(pt[0],pt[1]):ctx.moveTo(pt[0],pt[1]);prev=pt;}else prev=null;}
+    ctx.stroke();}
+  for(var lo=-180;lo<180;lo+=30){prev=null;ctx.beginPath();
+    for(i=0;i<=36;i++){pt=proj(-90+i*5,lo);
+      if(pt){prev?ctx.lineTo(pt[0],pt[1]):ctx.moveTo(pt[0],pt[1]);prev=pt;}else prev=null;}
+    ctx.stroke();}
+  GRID.forEach(function(g){
+    if(!g.land)return;
+    var q=proj(g.lat,g.lon);if(!q)return;
+    ctx.fillStyle="#57a773";ctx.beginPath();ctx.arc(q[0],q[1],2.4,0,7);ctx.fill();
+  });
+  ctx.strokeStyle="rgba(255,255,255,.5)";ctx.beginPath();ctx.arc(cx,cy,Rr,0,7);ctx.stroke();
+  var m=proj(markLat,markLon);
+  if(m)marker(ctx,m[0],m[1],color);
+}
+function drawTunnel(){
+  var c=$("tunnel"),ctx=ctxOf("tunnel");if(!ctx)return;
+  var W=c.width,cx=W/2,cy=W/2,Rr=W/2-34;
+  ctx.clearRect(0,0,W,W);
+  var layers=[[1,"#7a4a2b"],[.82,"#a05a2c"],[.55,"#c96f2e"],[.32,"#e8a33d"],[.18,"#ffd166"]];
+  layers.forEach(function(L){ctx.fillStyle=L[1];ctx.beginPath();ctx.arc(cx,cy,Rr*L[0],0,7);ctx.fill();});
+  ctx.strokeStyle="#57a773";ctx.lineWidth=5;ctx.beginPath();ctx.arc(cx,cy,Rr,0,7);ctx.stroke();
+  /* 隧道：斜 35° 的直徑 */
+  var ang=toRad(-35),dx=Math.cos(ang),dy=Math.sin(ang);
+  ctx.strokeStyle="#0b1622";ctx.lineWidth=7;
+  ctx.beginPath();ctx.moveTo(cx-dx*Rr,cy-dy*Rr);ctx.lineTo(cx+dx*Rr,cy+dy*Rr);ctx.stroke();
+  ctx.strokeStyle="rgba(255,255,255,.65)";ctx.lineWidth=1.5;
+  ctx.beginPath();ctx.moveTo(cx-dx*Rr,cy-dy*Rr);ctx.lineTo(cx+dx*Rr,cy+dy*Rr);ctx.stroke();
+  var s=tunnelState(state.fallT),f=s.posKm/R_KM;
+  var px=cx+dx*Rr*f,py=cy+dy*Rr*f;
+  ctx.fillStyle="#4fd1c5";ctx.beginPath();ctx.arc(cx-dx*Rr,cy-dy*Rr,8,0,7);ctx.fill();
+  ctx.fillStyle="#ffb454";ctx.beginPath();ctx.arc(px,py,9,0,7);ctx.fill();
+  ctx.strokeStyle="#0b1622";ctx.lineWidth=2;ctx.stroke();
+  ctx.fillStyle="#e8f1f8";ctx.font="14px system-ui";ctx.textAlign="center";
+  ctx.fillText("起點",cx+dx*(Rr+18),cy+dy*(Rr+18)+5);
+  ctx.fillText("對蹠點",cx-dx*(Rr+20),cy-dy*(Rr+20)+5);
+  ctx.fillText("地心",cx,cy-12);
+}
+function kindText(lat,lon){
+  return isLand(lat,lon)?"🌍 陸地（粗略估計）":"🌊 海洋（粗略估計）";
+}
+function update(){
+  var a=antipode(state.lat,state.lon);
+  $("inLat").value=state.lat.toFixed(2);
+  $("inLon").value=state.lon.toFixed(2);
+  $("stStart").textContent=fmtCoord(state.lat,state.lon);
+  $("stStartKind").textContent=kindText(state.lat,state.lon);
+  $("stAnti").textContent=fmtCoord(a.lat,a.lon);
+  $("stAntiKind").textContent=kindText(a.lat,a.lon);
+  var near=nearestPlace(a.lat,a.lon);
+  $("stNear").textContent=near.place.name;
+  $("stNearDist").textContent="直線距離約 "+Math.round(near.distanceKm).toLocaleString()+" km";
+  $("stChord").textContent=Math.round(chordKm(state.lat,state.lon,a.lat,a.lon)).toLocaleString()+" km";
+  $("stSurface").textContent=Math.round(surfaceKm(state.lat,state.lon,a.lat,a.lon)).toLocaleString()+" km";
+  $("stTunnel").textContent=(tunnelTimeSec()/60).toFixed(1)+" 分鐘";
+  $("stTunnelNote").textContent="π√(R/g)，R=6,371 km、g=9.81 m/s²（均勻密度模型）";
+  $("stSpeed").textContent=Math.round(tunnelMaxSpeedKmh()).toLocaleString()+" km/h";
+  var lt=localSolarTime(a.lon),off=approxUtcOffset(a.lon);
+  $("stTime").textContent=lt.text;
+  $("stTimeNote").textContent="約 UTC"+(off>=0?"+":"")+off+"；與起點晝夜大致相反（太陽時約差 12 小時）";
+  $("capA").textContent="起點半球 "+fmtCoord(state.lat,state.lon);
+  $("capB").textContent="對蹠點半球 "+fmtCoord(a.lat,a.lon);
+  drawMap();drawGlobes();drawTunnel();
+}
+function drawGlobes(){
+  var a=antipode(state.lat,state.lon);
+  drawGlobe("globeA",state.lat,normalizeLon(state.lon+state.rot),state.lat,state.lon,"#ffb454");
+  drawGlobe("globeB",a.lat,normalizeLon(a.lon+state.rot),a.lat,a.lon,"#4fd1c5");
+}
+function setPoint(lat,lon){
+  state.lat=clampLat(+lat||0);state.lon=normalizeLon(+lon||0);state.rot=0;
+  update();
+}
+function initFacts(){
+  var s=landStats();
+  var items=[
+    "依本頁簡化海岸線以 2° 網格粗略估計：地球表面約 "+s.landPct.toFixed(0)+"% 是陸地；陸地點之中，只有約 "+s.bothPctOfLand.toFixed(0)+"% 的對蹠點也落在陸地上——絕大多數陸地的正對面是海洋，因為太平洋實在太大了。",
+    "台北（25.03°N, 121.56°E）的對蹠點在南美洲阿根廷北部／巴拉圭邊境附近，是少數「陸地對陸地」的幸運例子；北京的對蹠點也在阿根廷。",
+    "倫敦的對蹠點在紐西蘭以東的南太平洋；紐約的對蹠點在印度洋，靠近法屬凱爾蓋朗群島——都離陸地很遠。",
+    "馬德里與威靈頓、聖保羅與馬尼拉附近、布宜諾斯艾利斯與上海附近，是常被提到的近似對蹠城市對（並非精確對蹠）。",
+    "重力隧道思想實驗：均勻密度模型下，任何直隧道（不論是否穿過地心）自由落體穿越時間都是約 42 分鐘；真實地球因核心密度高，約 38 分鐘。",
+    "對蹠點的太陽時恰好差 12 小時：你這邊正午，對面大約午夜（忽略時區與均時差）。"
+  ];
+  $("facts").innerHTML=items.map(function(t){return "<li>"+t+"</li>";}).join("");
+}
+function init(){
+  var sel=$("preset");
+  PRESETS.forEach(function(p,i){
+    var o=document.createElement("option");o.value=i;o.textContent=p.name;sel.appendChild(o);
+  });
+  sel.addEventListener("change",function(){
+    var p=PRESETS[+sel.value];setPoint(p.lat,p.lon);
+  });
+  $("btnGo").addEventListener("click",function(){
+    setPoint(parseFloat($("inLat").value),parseFloat($("inLon").value));
+  });
+  $("btnSwap").addEventListener("click",function(){
+    var a=antipode(state.lat,state.lon);setPoint(a.lat,a.lon);
+  });
+  var map=$("map"),dragging=false;
+  function pick(ev){
+    var r=map.getBoundingClientRect();
+    if(!r.width)return;
+    var x=(ev.clientX-r.left)/r.width,y=(ev.clientY-r.top)/r.height;
+    setPoint(90-clamp(y,0,1)*180,clamp(x,0,1)*360-180);
+  }
+  map.addEventListener("pointerdown",function(ev){dragging=true;pick(ev);});
+  map.addEventListener("pointermove",function(ev){if(dragging)pick(ev);});
+  map.addEventListener("pointerup",function(){dragging=false;});
+  /* 旋轉動畫 */
+  var last=0;
+  function loop(ts){
+    if($("chkRotate").checked && ts-last>50){
+      last=ts;state.rot=(state.rot+1.2)%360;drawGlobes();
+    }
+    if(state.falling){
+      var speed=+$("selSpeed").value||300;
+      state.fallT+=speed/60;
+      var s=tunnelState(state.fallT);
+      $("fallReadout").textContent="已墜落 "+(state.fallT/60).toFixed(1)+" 分鐘（模擬時間），距地心 "+
+        Math.round(Math.abs(s.posKm)).toLocaleString()+" km，速度約 "+
+        Math.round(s.speedKmh).toLocaleString()+" km/h"+
+        (state.fallT>=tunnelTimeSec()&&state.fallT<tunnelTimeSec()*1.05?"——抵達對蹠點！速度歸零，接著會被拉回去。":"");
+      drawTunnel();
+    }
+    if(typeof requestAnimationFrame==="function")requestAnimationFrame(loop);
+  }
+  if(typeof requestAnimationFrame==="function")requestAnimationFrame(loop);
+  $("btnFall").addEventListener("click",function(){
+    state.falling=!state.falling;
+    if(state.falling&&state.fallT>=tunnelTimeSec()*2)state.fallT=0;
+    this.textContent=state.falling?"⏸ 暫停墜落":"▶ 開始墜落";
+    drawTunnel();
+  });
+  initFacts();
+  update();
+  setInterval(function(){ /* 每分鐘刷新當地時間 */
+    var a=antipode(state.lat,state.lon);
+    $("stTime").textContent=localSolarTime(a.lon).text;
+  },60000);
+}
+init();
+
+window.__app={
+  R_KM:R_KM,normalizeLon:normalizeLon,clampLat:clampLat,antipode:antipode,
+  centralAngleRad:centralAngleRad,chordKm:chordKm,surfaceKm:surfaceKm,
+  tunnelTimeSec:tunnelTimeSec,tunnelMaxSpeedKmh:tunnelMaxSpeedKmh,tunnelState:tunnelState,
+  solarOffsetHours:solarOffsetHours,approxUtcOffset:approxUtcOffset,localSolarTime:localSolarTime,
+  fmtCoord:fmtCoord,isLand:isLand,pointInPolygon:pointInPolygon,landStats:landStats,
+  nearestPlace:nearestPlace,PRESETS:PRESETS,PLACES:PLACES,LAND:LAND,
+  setPoint:setPoint,getState:function(){return state;}
+};
+</script>
+</body>
+</html>
